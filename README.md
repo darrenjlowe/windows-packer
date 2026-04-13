@@ -1,54 +1,110 @@
-# windows-packer
-Building Windows systems with Packer
+# Windows Packer
 
-Install Packer
+Automated Windows Server 2019 VM image building using HashiCorp Packer.
 
-Git Clone this repo, then cd into it
+## Overview
 
-On Windows 10, enable HyperV if its not already enabled
+This project builds Windows Server 2019 VM images using a 3-stage pipeline:
+1. **Base** - Installs Windows from ISO with Autounattend.xml
+2. **Updates** - Applies all Windows updates via PSWindowsUpdate
+3. **Sysprep** - Prepares the image for deployment
 
-Create a Switch in HyperV so you can get an IP Address from you network, currently setup to be called external_switch
+## Supported Platforms
 
-Change Packer-Files\Windows-2019-HyperV-Standard-GUI\Windows-2019-hyperv-gui-base.json if you have a different switch name
+- Hyper-V (primary - fully tested)
+- VMware (partial support)
+- QEMU (partial support)
 
-"switch_name": "external_switch",
+## Supported Editions
 
-This should match your Switch name that get a DHCP Address
+- Windows 2019 Standard Core
+- Windows 2019 Standard with Desktop Experience (GUI)
 
-Create ISO Directory Structure
-ISO\Windows-2019
+## Prerequisites
 
-Add ISO file to Windows-2019 Directory
+1. Install [Packer](https://www.packer.io/downloads)
+2. Enable Hyper-V (Windows 10/11) or have VMware/QEMU available
+3. Download Windows Server 2019 ISO
 
-change Packer-Files\Windows-2019-HyperV-Standard-GUI\Windows-2019-hyperv-gui-base.json if you use a different ISO Directory structure, or you are pulling from a HTTP source
+## Directory Structure
 
-"iso_url": "C:/Users/darre/Documents/git/packer/ISO/Windows-2019/SW_DVD9_Win_Server_STD_CORE_2019_1809.2_64Bit_English_DC_STD_MLF_X22-18452.ISO",
+```
+windows-packer/
+├── Scripts/                    # Provisioning scripts
+│   ├── setup.ps1              # WinRM config, network setup
+│   ├── install_windows_updates.ps1  # Windows Update installation
+│   ├── Set-Sysprep.ps1        # Sysprep preparation
+│   └── PackerShutdown.bat    # Graceful shutdown script
+├── default-base/              # Autounattend.xml files
+│   ├── Windows-2019-Standard-GUI/
+│   └── Windows-2019-Standard-Core/
+├── Packer-Files/              # Packer templates
+│   ├── Windows-2019-HyperV-Standard-GUI/
+│   ├── Windows-2019-HyperV-Standard-Core/
+│   ├── Windows-2019-VMW-Standard-GUI/
+│   ├── Windows-2019-VMW-Standard-Core/
+│   └── Windows-2019-QEMU-Standard-GUI/
+│       └── Windows-2019-QEMU-Standard-Core/
+└── output-*/                  # Built VM outputs
+```
 
-With relevant ISO name
+## Usage
 
-Run
-packer build ./Packer-Files\Windows-2019-HyperV-Standard-GUI\Windows-2019-hyperv-gui-base.json
+### Setup
 
-This will get a basic VM Built, that will be disconnected from Hyper-V
+1. Create a Hyper-V external switch:
+   ```powershell
+   New-VMSwitch -Name "external_switch" -SwitchType External
+   ```
 
-Now run packer build ./Packer-Files\Windows-2019-HyperV-Standard-GUI\Windows-2019-hyperv-gui-updates.json
+2. Create ISO directory and add Windows ISO:
+   ```
+   ISO/Windows-2019/SW_DVD9_Win_Server_STD_CORE_2019_1809.2_64Bit_English_DC_STD_MLF_X22-18452.ISO
+   ```
 
-This will update the basic VM with all windows patches
+3. Update JSON files with your ISO path and settings
 
-By having separate JSON files that build on top of each other, if there is a failure, as its broken down into multiple JSON files, we can modify and ru-run the packer build that failed, without starting from scratch
+### Build (Hyper-V GUI)
 
-For the last JSON file to sysprep the image, this builds on top of the previous packer image, Windows_Updates.json
+```bash
+# Stage 1: Base installation
+packer build ./Packer-Files/Windows-2019-HyperV-Standard-GUI/Windows-2019-hyperv-gui-base.json
 
-Now run packer build ./Packer-Files\Windows-2019-HyperV-Standard-GUI\Windows-2019-hyperv-gui-sysprep.json
+# Stage 2: Windows Updates
+packer build ./Packer-Files/Windows-2019-HyperV-Standard-GUI/Windows-2019-hyperv-gui-updates.json
 
-You should now have a Hyper-V sysprep'd Windows 2019 Standard Server with Desktop Experience
+# Stage 3: Sysprep
+packer build ./Packer-Files/Windows-2019-HyperV-Standard-GUI/Windows-2019-hyperv-gui-sysprep.json
+```
 
-For Windows 2019 Core
+### Build (Hyper-V Core)
 
-packer build ./Packer-Files\Windows-2019-HyperV-Standard-Core\Windows-2019-hyperv-core-base.json
+```bash
+packer build ./Packer-Files/Windows-2019-HyperV-Standard-Core/Windows-2019-hyperv-core-base.json
+packer build ./Packer-Files/Windows-2019-HyperV-Standard-Core/Windows-2019-hyperv-core-updates.json
+packer build ./Packer-Files/Windows-2019-HyperV-Standard-Core/Windows-2019-hyperv-core-sysprep.json
+```
 
-packer build ./Packer-Files\Windows-2019-HyperV-Standard-Core\Windows-2019-hyperv-core-updates.json
+## Configuration
 
-packer build ./Packer-Files\Windows-2019-HyperV-Standard-Core\Windows-2019-hyperv-core-sysprep.json
+Key variables in JSON files:
 
-Added VMWare Builds - Not fully tested
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `iso_url` | Path to Windows ISO | `./ISO/Windows-2019/...` |
+| `iso_checksum` | ISO SHA1 checksum | (varies) |
+| `switch_name` | Hyper-V switch | `external_switch` |
+| `winrm_username` | WinRM user | `Administrator` |
+| `winrm_password` | WinRM password | `Test123456` |
+| `cpus` | CPU cores | `4` |
+| `memory` | RAM (MB) | `4096` |
+| `disk_size` | Disk size (MB) | `81920` |
+
+## Output
+
+Built images are stored in:
+- `output-windows-2019-hyperv-standard-gui-base/`
+- `output-windows-2019-hyperv-standard-gui-updates/`
+- `output-windows-2019-hyperv-standard-gui-sysprep/`
+
+The final sysprep'd VM can be exported or captured as a template.
