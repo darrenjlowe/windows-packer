@@ -1,13 +1,38 @@
 # Windows Packer
 
-Automated Windows Server 2019 VM image building using HashiCorp Packer.
+Automated Windows VM image building using HashiCorp Packer.
 
 ## Overview
 
-This project builds Windows Server 2019 VM images using a 3-stage pipeline:
+This project builds Windows VM images using a 3-stage pipeline:
 1. **Base** - Installs Windows from ISO with Autounattend.xml
 2. **Updates** - Applies all Windows updates via PSWindowsUpdate
 3. **Sysprep** - Prepares the image for deployment
+
+## Build Flow
+
+```mermaid
+flowchart TD
+    A[ISO File] --> B[Base Build]
+    B -->|Autounattend.xml| C[Windows Install]
+    C --> D[VM: os-name-base]
+    
+    D --> E[Updates Build]
+    E -->|clone_from_vmcx_path| F[Clone Base VM]
+    F --> G[Run PSWindowsUpdate x4]
+    G --> H[VM: os-name-updates]
+    
+    H --> I[Sysprep Build]
+    I -->|clone_from_vmcx_path| J[Clone Updated VM]
+    J --> K[Copy Post_Autounattend.xml]
+    K --> L[Run Sysprep]
+    L --> M[VM: os-name-sysprep]
+    
+    M --> N[Export/Template]
+    
+    style A fill:#f9f,stroke:#333
+    style N fill:#9f9,stroke:#333
+```
 
 ## Supported Platforms
 
@@ -17,14 +42,15 @@ This project builds Windows Server 2019 VM images using a 3-stage pipeline:
 
 ## Supported Editions
 
-- Windows 2019 Standard Core
-- Windows 2019 Standard with Desktop Experience (GUI)
+- Windows Server 2019 Standard Core
+- Windows Server 2019 Standard with Desktop Experience (GUI)
+- Windows 11 Pro
 
 ## Prerequisites
 
 1. Install [Packer](https://www.packer.io/downloads)
 2. Enable Hyper-V (Windows 10/11) or have VMware/QEMU available
-3. Download Windows Server 2019 ISO
+3. Download Windows ISO (Server 2019 or Windows 11 Pro)
 
 ## Directory Structure
 
@@ -34,17 +60,20 @@ windows-packer/
 │   ├── setup.ps1              # WinRM config, network setup
 │   ├── install_windows_updates.ps1  # Windows Update installation
 │   ├── Set-Sysprep.ps1        # Sysprep preparation
+│   ├── Install-Drivers.ps1   # Custom driver installation
 │   └── PackerShutdown.bat    # Graceful shutdown script
 ├── default-base/              # Autounattend.xml files
 │   ├── Windows-2019-Standard-GUI/
-│   └── Windows-2019-Standard-Core/
+│   ├── Windows-2019-Standard-Core/
+│   └── Windows-11-Pro/
 ├── Packer-Files/              # Packer templates
 │   ├── Windows-2019-HyperV-Standard-GUI/
 │   ├── Windows-2019-HyperV-Standard-Core/
 │   ├── Windows-2019-VMW-Standard-GUI/
 │   ├── Windows-2019-VMW-Standard-Core/
-│   └── Windows-2019-QEMU-Standard-GUI/
-│       └── Windows-2019-QEMU-Standard-Core/
+│   ├── Windows-2019-QEMU-Standard-GUI/
+│   │   └── Windows-2019-QEMU-Standard-Core/
+│   └── Windows-11-Pro-HyperV/
 └── output-*/                  # Built VM outputs
 ```
 
@@ -84,6 +113,18 @@ packer build ./Packer-Files/Windows-2019-HyperV-Standard-Core/Windows-2019-hyper
 packer build ./Packer-Files/Windows-2019-HyperV-Standard-Core/Windows-2019-hyperv-core-updates.json
 packer build ./Packer-Files/Windows-2019-HyperV-Standard-Core/Windows-2019-hyperv-core-sysprep.json
 ```
+
+### Build (Windows 11 Pro)
+
+```bash
+packer build ./Packer-Files/Windows-11-Pro-HyperV/Windows-11-pro-hyperv-base.json
+packer build ./Packer-Files/Windows-11-Pro-HyperV/Windows-11-pro-hyperv-updates.json
+packer build ./Packer-Files/Windows-11-Pro-HyperV/Windows-11-pro-hyperv-sysprep.json
+```
+
+## Adding Drivers
+
+Place driver `.inf` files in a `drivers/` folder next to the Packer template. The provisioner will automatically install drivers using `pnputil`.
 
 ## Configuration
 
